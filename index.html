@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CubeSolver 3x3 - Webcam & Nhập Tay</title>
+  <!-- Thư viện giải Rubik (Kociemba) -->
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
+  <!-- Thư viện mô phỏng 3D -->
+  <script src="https://cubing.net" type="module"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 15px; background: #121212; color: #f0f0f0; display: flex; flex-direction: column; align-items: center; }
+    h1 { font-size: 1.4rem; margin: 0 0 15px; text-align: center; color: #4ade80; }
+    .container { display: flex; flex-wrap: wrap; gap: 20px; max-width: 1100px; width: 100%; justify-content: center; }
+    .panel { background: #1e1e1e; padding: 15px; border-radius: 10px; border: 1px solid #333; flex: 1; min-width: 310px; }
+    h2 { font-size: 1.1rem; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 8px; }
+    
+    /* Webcam Section */
+    .cam-wrapper { position: relative; width: 280px; height: 280px; margin: 0 auto 10px; background: #000; border-radius: 8px; overflow: hidden; }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .scan-grid { position: absolute; top: 40px; left: 40px; width: 200px; height: 200px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .scan-cell { border: 2px solid rgba(255,255,255,0.8); border-radius: 6px; transition: background 0.1s; }
+    
+    /* Controls & Buttons */
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 10px 0; }
+    button { padding: 8px 12px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; background: #3b82f6; color: white; transition: 0.2s; }
+    button:hover { opacity: 0.9; }
+    button.active { outline: 3px solid #facc15; }
+    button.success { background: #16a34a; width: 100%; font-size: 1rem; padding: 12px; margin-top: 10px; }
+    button.danger { background: #dc2626; }
+    
+    /* Color Palette */
+    .palette { display: flex; gap: 10px; justify-content: center; margin: 12px 0; }
+    .swatch { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 2px solid #555; }
+    .swatch.selected { border: 3px solid #fff; transform: scale(1.15); }
+    
+    /* 2D Cube Net */
+    .cube-net { display: grid; grid-template-columns: repeat(4, 96px); gap: 6px; justify-content: center; margin: 15px auto; }
+    .face { display: grid; grid-template-columns: repeat(3, 30px); gap: 2px; }
+    .sticker { width: 30px; height: 30px; border-radius: 4px; border: 1px solid #000; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; color: rgba(0,0,0,0.6); }
+    
+    /* Colors */
+    .c-U { background: #ffffff; } /* Trắng */
+    .c-R { background: #ef4444; } /* Đỏ */
+    .c-F { background: #22c55e; } /* Xanh lá */
+    .c-D { background: #eab308; } /* Vàng */
+    .c-L { background: #f97316; } /* Cam */
+    .c-B { background: #3b82f6; } /* Xanh dương */
+
+    /* Result & 3D */
+    #status { text-align: center; font-size: 0.9rem; color: #facc15; min-height: 20px; margin-bottom: 8px; }
+    #solution-box { background: #111; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 1.1rem; text-align: center; color: #4ade80; word-break: break-word; margin-bottom: 10px; }
+    twisty-player { width: 100%; height: 260px; background: #181818; border-radius: 8px; }
+  </style>
+</head>
+<body>
+
+  <h1>CubeSolver 3x3 (Webcam & Nhập Tay)</h1>
+  <div id="status">Đang khởi tạo bộ giải thuật toán...</div>
+
+  <div class="container">
+    <!-- CỘT 1: WEBCAM -->
+    <div class="panel">
+      <h2>1. Quét màu tự động qua Webcam</h2>
+      <div class="cam-wrapper">
+        <video id="video" autoplay playsinline></video>
+        <div class="scan-grid" id="scan-grid"></div>
+      </div>
+      <canvas id="canvas" width="280" height="280" style="display:none;"></canvas>
+      
+      <div class="btn-group">
+        <button onclick="startCamera()">Bật Camera</button>
+        <button onclick="captureFace()" style="background:#8b5cf6;">Chụp mặt đang chọn</button>
+      </div>
+      <p style="font-size:0.85rem; color:#aaa; text-align:center;">
+        Đưa mặt Rubik khớp vào 9 ô vuông. Đảm bảo <b>viên tâm (giữa)</b> đúng màu của mặt đang chọn.
+      </p>
+    </div>
+
+    <!-- CỘT 2: NHẬP TAY & CHỈNH SỬA -->
+    <div class="panel">
+      <h2>2. Bảng màu & Chỉnh sửa thủ công</h2>
+      
+      <!-- Chọn mặt để quét Webcam -->
+      <div style="text-align:center; font-size:0.85rem; margin-bottom:5px;">Chọn mặt để quét Camera:</div>
+      <div class="btn-group" id="face-selector">
+        <button data-face="U" class="active" onclick="selectFace('U')">U (Trắng)</button>
+        <button data-face="F" onclick="selectFace('F')">F (Lá)</button>
+        <button data-face="R" onclick="selectFace('R')">R (Đỏ)</button>
+        <button data-face="B" onclick="selectFace('B')">B (Dương)</button>
+        <button data-face="L" onclick="selectFace('L')">L (Cam)</button>
+        <button data-face="D" onclick="selectFace('D')">D (Vàng)</button>
+      </div>
+
+      <!-- Bảng chọn màu tô thủ công -->
+      <div style="text-align:center; font-size:0.85rem; margin-top:10px;">Chọn màu bên dưới rồi bấm vào ô vuông để sửa:</div>
+      <div class="palette" id="palette">
+        <div class="swatch c-U selected" data-color="U" title="Trắng (U)"></div>
+        <div class="swatch c-R" data-color="R" title="Đỏ (R)"></div>
+        <div class="swatch c-F" data-color="F" title="Xanh lá (F)"></div>
+        <div class="swatch c-D" data-color="D" title="Vàng (D)"></div>
+        <div class="swatch c-L" data-color="L" title="Cam (L)"></div>
+        <div class="swatch c-B" data-color="B" title="Xanh dương (B)"></div>
+      </div>
+
+      <!-- Sơ đồ trải phẳng 6 mặt -->
+      <div class="cube-net" id="cube-net"></div>
+
+      <div class="btn-group">
+        <button class="danger" onclick="resetCube()">Đặt lại mặc định</button>
+      </div>
+      <button class="success" id="solve-btn" onclick="solveCube()" disabled>GIẢI RUBIK NGAY</button>
+    </div>
+
+    <!-- CỘT 3: KẾT QUẢ & MÔ PHỎNG 3D -->
+    <div class="panel">
+      <h2>3. Công thức & Mô phỏng 3D</h2>
+      <div id="solution-box">Chưa có công thức</div>
+      <twisty-player id="player" puzzle="3x3x3" control-panel="bottom-row" background="none"></twisty-player>
+      <p style="font-size:0.82rem; color:#aaa; margin-top:8px;">
+        * Lưu ý cầm Rubik đúng hướng khi giải: <b>Mặt Trắng (U) hướng lên trên, Mặt Xanh lá (F) hướng về phía bạn.</b>
+      </p>
+    </div>
+  </div>
+
+<script>
+  // Trạng thái 6 mặt chuẩn (54 ô): U, R, F, D, L, B
+  const FACES = ['U', 'R', 'F', 'D', 'L', 'B'];
+  let cubeState = {};
+  let selectedBrush = 'U';
+  let activeScanFace = 'U';
+  let isSolverReady = false;
+  let detectedColors = Array(9).fill('U');
+
+  // Khởi tạo thuật toán giải Kociemba
+  window.onload = () => {
+    initUI();
+    resetCube();
+    setTimeout(() => {
+      Cube.initSolver();
+      isSolverReady = true;
+      document.getElementById('status').innerText = "Sẵn sàng! Hãy quét Webcam hoặc nhập màu thủ công.";
+      document.getElementById('solve-btn').disabled = false;
+    }, 100);
+  };
+
+  // Tạo lưới 2D và lưới Webcam
+  function initUI() {
+    const scanGrid = document.getElementById('scan-grid');
+    for (let i = 0; i < 9; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'scan-cell';
+      cell.id = `scan-cell-${i}`;
+      scanGrid.appendChild(cell);
+    }
+
+    // Bảng màu chọn tay
+    document.querySelectorAll('.swatch').forEach(el => {
+      el.addEventListener('click', () => {
+        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
+        el.classList.add('selected');
+        selectedBrush = el.dataset.color;
+      });
+    });
+
+    // Sơ đồ trải phẳng hình chữ thập: [null, U, null, null, L, F, R, B, null, D, null, null]
+    const layout = [null, 'U', null, null, 'L', 'F', 'R', 'B', null, 'D', null, null];
+    const net = document.getElementById('cube-net');
+    layout.forEach(face => {
+      const div = document.createElement('div');
+      if (face) {
+        div.className = 'face';
+        for (let i = 0; i < 9; i++) {
+          const sticker = document.createElement('div');
+          sticker.className = `sticker c-${face}`;
+          sticker.id = `st-${face}-${i}`;
+          if (i === 4) sticker.innerText = face; // Đánh dấu tâm
+          sticker.onclick = () => {
+            if (i === 4) return; // Khóa 6 viên tâm để tránh sai chuẩn màu
+            cubeState[face][i] = selectedBrush;
+            renderCubeNet();
+          };
+          div.appendChild(sticker);
+        }
+      }
+      net.appendChild(div);
+    });
+  }
+
+  function resetCube() {
+    FACES.forEach(f => cubeState[f] = Array(9).fill(f));
+    renderCubeNet();
+    document.getElementById('solution-box').innerText = "Chưa có công thức";
+    document.getElementById('player').alg = "";
+  }
+
+  function renderCubeNet() {
+    FACES.forEach(f => {
+      for (let i = 0; i < 9; i++) {
+        const el = document.getElementById(`st-${f}-${i}`);
+        el.className = `sticker c-${cubeState[f][i]}`;
+      }
+    });
+  }
+
+  function selectFace(face) {
+    activeScanFace = face;
+    document.querySelectorAll('#face-selector button').forEach(b => {
+      b.classList.toggle('active', b.dataset.face === face);
+    });
+  }
+
+  // --- XỬ LÝ WEBCAM & NHẬN DIỆN MÀU HSV ---
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const video = document.getElementById('video');
+      video.srcObject = stream;
+      requestAnimationFrame(processVideo);
+    } catch (err) {
